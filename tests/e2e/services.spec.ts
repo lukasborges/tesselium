@@ -258,6 +258,64 @@ test('opens a link to another service\'s site in that service, showing its works
 	}
 });
 
+test.describe('a link opened in a window of its own', () => {
+	let two: Tesselium;
+	const opener = () => at('127.0.0.1', '/service.html');
+	const open = (url: string) => inService(two, opener(), `window.open(${JSON.stringify(url)}), null`);
+	const isOn = (url: string) => two.app.evaluate(({ webContents }, url) => webContents.getAllWebContents().some(contents => contents.getURL() === url), url);
+	const windows = () => two.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+	const windowsShown = () => two.app.evaluate(() => (globalThis as { windowsShown?: number }).windowsShown);
+
+	test.beforeAll(async () => {
+		two = await launchTesselium({
+			store: {
+				services: [serviceRecord('1', opener()), serviceRecord('2', at('localhost', '/away.html'))],
+				activeServiceId: '1'
+			}
+		});
+		await expect.poll(() => two.app.evaluate(({ webContents }, url) => webContents.getAllWebContents().some(contents => contents.getURL() === url && !contents.isLoading()), opener())).toBe(true);
+		await two.app.evaluate(({ app }) => {
+			const counts = globalThis as { windowsShown?: number };
+			counts.windowsShown = 0;
+			app.on('browser-window-created', (event, window) => window.on('show', () => { counts.windowsShown = (counts.windowsShown ?? 0) + 1; }));
+		});
+	});
+
+	test.afterAll(async () => {
+		await closeTesselium(two);
+	});
+
+	test('goes to the service that owns the site a redirect takes it to, without its window ever showing', async () => {
+		const redirected = at('localhost', '/away.html?redirected');
+		await open(at('[::1]', '/go?to=' + encodeURIComponent(redirected)));
+		await expect.poll(() => isOn(redirected)).toBe(true);
+		await expect.poll(windows).toBe(1);
+		const services = await two.window.evaluate(() => window.tesselium.invoke('services:list')) as ServiceState[];
+		expect(services.find(service => service.active)?.id).toBe('2');
+		expect(await windowsShown()).toBe(0);
+	});
+
+	test('goes to the service that owns the site its page moves on to by itself, and its window closes', async () => {
+		const notice = at('[::1]', '/long.html');
+		const movedOn = at('localhost', '/away.html?moved-on');
+		await open(notice);
+		await expect.poll(() => two.app.evaluate(({ BrowserWindow }, notice) => BrowserWindow.getAllWindows().some(window => window.webContents.getURL() === notice && window.isVisible()), notice)).toBe(true);
+		await two.app.evaluate(({ BrowserWindow }, { notice, movedOn }) => {
+			const auxiliary = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === notice);
+			auxiliary?.webContents.executeJavaScript(`location.href = ${JSON.stringify(movedOn)}`);
+		}, { notice, movedOn });
+		await expect.poll(() => isOn(movedOn)).toBe(true);
+		await expect.poll(windows).toBe(1);
+	});
+
+	test('shows its window when the link fails to load and leaves it no page', async () => {
+		const shownBefore = await windowsShown() ?? 0;
+		await open('http://127.0.0.1:1/');
+		await expect.poll(windowsShown).toBe(shownBefore + 1);
+		await two.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().at(0)?.close());
+	});
+});
+
 test('keeps running when a removed service\'s page asks for something after it is gone', async () => {
 	let other: Tesselium | undefined;
 	try {

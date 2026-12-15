@@ -106,20 +106,6 @@ export function isReturnToService(serviceUrls: readonly string[], fromUrl: strin
 	return services.includes(originOf(toUrl)) && !services.includes(from);
 }
 
-const GOOGLE_REDIRECT_HOSTS = ['www.google.com', 'google.com'];
-
-// Calendar and Gmail wrap the links they show: https://www.google.com/url?q=<the link>
-export function withoutGoogleRedirect(url: string): string {
-	try {
-		const wrapper = new URL(url);
-		if ( !GOOGLE_REDIRECT_HOSTS.includes(wrapper.hostname) || wrapper.pathname !== '/url' ) return url;
-		const wrapped = new URL(wrapper.searchParams.get('q') ?? wrapper.searchParams.get('url') ?? '');
-		return wrapped.protocol === 'https:' || wrapped.protocol === 'http:' ? wrapped.href : url;
-	} catch {
-		return url;
-	}
-}
-
 export function serviceOwningLink<T extends { id: string; url: string }>(services: readonly T[], openerId: string, url: string): T | null {
 	const target = originOf(url);
 	if ( !target || target === 'null' ) return null;

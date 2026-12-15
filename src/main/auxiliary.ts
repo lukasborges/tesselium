@@ -42,6 +42,25 @@ function handBackSignIns(window: BrowserWindow, serviceContents: WebContents, se
 	window.webContents.on('will-redirect', (event) => returnToService(event, event.url));
 }
 
+const windowsHandedToAService = new WeakSet<BrowserWindow>();
+
+function handOverOnReachingAService(window: BrowserWindow, openInOwningService: (url: string) => boolean): void {
+	const handOver = (event: Electron.Event, url: string, isMainFrame: boolean) => {
+		if ( !isMainFrame || !openInOwningService(url) ) return;
+		windowsHandedToAService.add(window);
+		event.preventDefault();
+		window.close();
+	};
+	window.webContents.on('will-navigate', event => handOver(event, event.url, event.isMainFrame));
+	window.webContents.on('will-redirect', event => handOver(event, event.url, event.isMainFrame));
+}
+
+function showOnceItHasAPageOrStopsLoading(window: BrowserWindow): void {
+	const show = () => { if ( !window.isDestroyed() && !window.isVisible() && !windowsHandedToAService.has(window) ) window.show(); };
+	window.webContents.once('did-navigate', show);
+	window.webContents.once('did-stop-loading', show);
+}
+
 export function keepLinksInTheApp(contents: WebContents, serviceContents: WebContents, serviceAddress: () => string, openInOwningService: (url: string) => boolean): void {
 	const popupFlagsInOpenOrder: boolean[] = [];
 	const clicks = createModifiedClickWatch(process.platform);
@@ -63,7 +82,7 @@ export function keepLinksInTheApp(contents: WebContents, serviceContents: WebCon
 			case 'popup':
 				return { action: 'allow' };
 			case 'window':
-				return { action: 'allow', overrideBrowserWindowOptions: AUXILIARY_WINDOW_OPTIONS };
+				return { action: 'allow', overrideBrowserWindowOptions: { ...AUXILIARY_WINDOW_OPTIONS, show: false } };
 			case 'browser':
 			case 'external':
 				shell.openExternal(url);
@@ -80,8 +99,12 @@ export function keepLinksInTheApp(contents: WebContents, serviceContents: WebCon
 		attachPageMenu(window.webContents);
 		followColorScheme(window.webContents);
 		keepLinksInTheApp(window.webContents, serviceContents, serviceAddress, openInOwningService);
-		if ( !openedAsPopup ) handBackSignIns(window, serviceContents, serviceAddress, details.url);
-		const isHiddenBlankWindow = isBlank(details.url) && details.options.show === false;
-		if ( isHiddenBlankWindow ) showOnceWrittenIntoOrNavigated(window);
+		if ( !openedAsPopup ) {
+			handBackSignIns(window, serviceContents, serviceAddress, details.url);
+			handOverOnReachingAService(window, openInOwningService);
+		}
+		const isHidden = details.options.show === false;
+		if ( isHidden && isBlank(details.url) ) showOnceWrittenIntoOrNavigated(window);
+		else if ( isHidden ) showOnceItHasAPageOrStopsLoading(window);
 	});
 }
