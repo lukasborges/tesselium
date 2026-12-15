@@ -9,7 +9,7 @@ import { faviconFor, ICONS_BEYOND_FAVICONS } from './favicon.ts';
 import { followColorScheme } from './theme.ts';
 import { applyPermissionPolicy } from './permissions.ts';
 import { keepLinksInTheApp, serviceContentsOf } from './auxiliary.ts';
-import { serviceOwningLink } from './links.ts';
+import { serviceOwningLink, withoutGoogleRedirect } from './links.ts';
 import { attachPageMenu } from './menus.ts';
 import { serviceMenu } from './servicemenu.ts';
 import { NOTIFICATION_WRAPPER } from './notifications.ts';
@@ -387,7 +387,8 @@ export class ServiceHost {
 		return store.get('services').find(service => service.id === id);
 	}
 
-	private openInOwningService(openerId: string, url: string): boolean {
+	private openInOwningService(openerId: string, clickedUrl: string): boolean {
+		const url = withoutGoogleRedirect(clickedUrl);
 		const owner = serviceOwningLink(store.get('services').filter(service => service.enabled), openerId, url);
 		const contents = owner ? this.running.get(owner.id)?.view.webContents : undefined;
 		if ( !owner || !contents ) return false;

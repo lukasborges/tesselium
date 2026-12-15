@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyWindowOpen, CLICK_OPENS_A_LINK_WITHIN_MS, createModifiedClickWatch, isPopupRequested, isReturnToService, serviceOwningLink } from '../../src/main/links.ts';
+import { classifyWindowOpen, CLICK_OPENS_A_LINK_WITHIN_MS, createModifiedClickWatch, isPopupRequested, isReturnToService, serviceOwningLink, withoutGoogleRedirect } from '../../src/main/links.ts';
 
 test('a link to any site opens in an auxiliary window, not the browser', () => {
 	assert.equal(classifyWindowOpen('https://example.com/article', ''), 'window');
@@ -160,4 +160,17 @@ test('a link to no service\'s site, or to the opener\'s own, is not handed to a 
 test('two services on the link\'s site cannot say which account it is for', () => {
 	const otherMeet = { id: '3', url: 'https://meet.google.com/?authuser=1' };
 	assert.equal(serviceOwningLink([calendar, meet, otherMeet], '1', 'https://meet.google.com/pbk-hzeu-ehu'), null);
+});
+
+test('a link Calendar wraps in Google\'s redirect is the link it redirects to', () => {
+	const wrapped = 'https://www.google.com/url?q=https://teams.microsoft.com/meet/123?p%3Dabc&sa=D&source=calendar&ust=1&usg=x';
+	assert.equal(withoutGoogleRedirect(wrapped), 'https://teams.microsoft.com/meet/123?p=abc');
+	const teams = { id: '3', url: 'https://teams.microsoft.com/' };
+	assert.equal(serviceOwningLink([calendar, teams], '1', withoutGoogleRedirect(wrapped)), teams);
+});
+
+test('only Google\'s redirect to a web address is unwrapped', () => {
+	for ( const url of ['https://www.google.com/search?q=https://teams.microsoft.com/', 'https://example.com/url?q=https://teams.microsoft.com/', 'https://www.google.com/url?q=javascript:alert(1)', 'https://www.google.com/url', 'not a url'] ) {
+		assert.equal(withoutGoogleRedirect(url), url);
+	}
 });
